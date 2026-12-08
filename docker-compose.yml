@@ -1,31 +1,87 @@
+# Requirement 5: the application runs as THREE identical copies (app, app2, app3) behind nginx.
+# They share the CODE (bind mount). Each copy has its OWN storage/ (named volumes, like three
+# separate servers: cache, compiled views...), but the product pictures live in ONE shared
+# volume ("uploads") that the three copies AND nginx mount: whichever copy receives an upload,
+# every copy and nginx see the file (and a delete removes the real file).
+# Logs go to stderr, so "docker compose logs app app2 app3" shows the logs of all copies together.
+# The first copy keeps the service name "app" so every existing command
+# (docker compose exec app php artisan ...) keeps working.
+x-app: &app-base
+  build: .
+  # A fresh named volume is empty: create the folders Laravel needs and make them writable
+  # (commands run with "exec" are root, php-fpm workers are www-data), then start php-fpm.
+  command:
+    - sh
+    - -c
+    - >
+      mkdir -p storage/app/public storage/app/private storage/framework/cache/data
+      storage/framework/sessions storage/framework/views storage/logs public/uploads/products &&
+      (cp -an /seed-uploads/. public/uploads/ || true) &&
+      chmod -R a+rwX storage public/uploads &&
+      exec php-fpm
+  environment:
+    # Requirement 3: writes -> primary (db), reads -> read replica (db-replica)
+    DB_WRITE_HOST: db
+    DB_READ_HOST: db-replica
+    # Requirement 3: Redis for the data cache AND Laravel's own cache (rate limiter...)
+    REDIS_HOST: redis
+    CACHE_STORE: redis
+    # Requirement 5: logs to stderr (read with docker compose logs), not to a file inside the copy
+    LOG_CHANNEL: stderr
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    db-replica-setup:
+      condition: service_completed_successfully
+    rabbitmq:
+      condition: service_healthy
+
 services:
   app:
-    build: .
-    container_name: shop_app
-    environment:
-      # Requirement 3: writes -> primary (db), reads -> read replica (db-replica)
-      DB_WRITE_HOST: db
-      DB_READ_HOST: db-replica
-      # Requirement 3: Redis for the data cache AND Laravel's own cache (rate limiter...)
-      REDIS_HOST: redis
-      CACHE_STORE: redis
+    <<: *app-base
+    container_name: shop_app1
+    hostname: app1          # shown in the X-Served-By response header
     volumes:
       - ./src:/var/www/html
       - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      db-replica-setup:
-        condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy  
-    # Requirement 4: 
- 
+      - app1-storage:/var/www/html/storage
+      - uploads:/var/www/html/public/uploads
+      - ./src/public/uploads:/seed-uploads:ro   # existing pictures: copied once into the shared volume
+
+  app2:
+    <<: *app-base
+    container_name: shop_app2
+    hostname: app2
+    volumes:
+      - ./src:/var/www/html
+      - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - app2-storage:/var/www/html/storage
+      - uploads:/var/www/html/public/uploads
+      - ./src/public/uploads:/seed-uploads:ro   # existing pictures: copied once into the shared volume
+
+  app3:
+    <<: *app-base
+    container_name: shop_app3
+    hostname: app3
+    volumes:
+      - ./src:/var/www/html
+      - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - app3-storage:/var/www/html/storage
+      - uploads:/var/www/html/public/uploads
+      - ./src/public/uploads:/seed-uploads:ro   # existing pictures: copied once into the shared volume
+
+    # Requirement 4: queue worker = a separate process that takes jobs from RabbitMQ and runs them
+  # in the background. It first declares the queue + dead-letter queue (safe to repeat), then listens.
+  # "exec" lets Docker stop it gracefully (it finishes the job it holds). restart: it comes back
+  # by itself after a crash or after --max-time (keeps memory clean).
   worker:
     build: .
-    container_name: shop_worker
+    # Requirement 5: THREE workers read the SAME RabbitMQ queue (competing consumers): RabbitMQ
+    # gives every message to exactly one of them. No fixed container_name (it blocks several copies).
+    deploy:
+      replicas: 3
     restart: unless-stopped
     command: >
       sh -c "php artisan shop:rabbitmq-setup &&
@@ -35,6 +91,7 @@ services:
       DB_READ_HOST: db-replica
       REDIS_HOST: redis
       CACHE_STORE: redis
+      LOG_CHANNEL: stderr
     volumes:
       - ./src:/var/www/html
     depends_on:
@@ -45,21 +102,23 @@ services:
       rabbitmq:
         condition: service_healthy
       db-replica-setup:
-        condition: service_completed_successfully        
+        condition: service_completed_successfully
 
-    #  4: 
+    # Requirement 4: real-time WebSocket server (Laravel Reverb, self-hosted).
+  # Browsers connect to ws://localhost:8080. The app and the worker publish events to it
+  # over the Docker network (host "reverb").
   reverb:
     build: .
     container_name: shop_reverb
     restart: unless-stopped
-    command: php artisan reverb:start --host=0.0.0.0 --port=6001
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
     environment:
       DB_WRITE_HOST: db
       DB_READ_HOST: db-replica
       REDIS_HOST: redis
       CACHE_STORE: redis
     ports:
-      - "6001:6001"
+      - "8060:8080"
     volumes:
       - ./src:/var/www/html
     depends_on:
@@ -73,8 +132,11 @@ services:
     volumes:
       - ./src:/var/www/html
       - ./nginx.conf:/etc/nginx/conf.d/default.conf
+      - uploads:/var/www/html/public/uploads
     depends_on:
       - app
+      - app2
+      - app3
 
   # PRIMARY database: receives all writes. Binary log + GTID so a replica can copy it.
   db:
@@ -101,7 +163,9 @@ services:
       timeout: 3s
       retries: 60
 
-
+  # Requirement 3 (layer 4): READ REPLICA. A second MySQL server that continuously copies
+  # the primary (asynchronous replication). The app sends its SELECTs here.
+  # read-only: the application user cannot write here (only replication can).
   db-replica:
     image: mysql:8.0
     container_name: shop_db_replica
@@ -128,11 +192,12 @@ services:
       timeout: 3s
       retries: 60
 
-
+  # One-shot job on every "up": connects the replica to the primary (copies the existing
+  # data the first time, then GTID replication). Safe to run again. See the script.
   db-replica-setup:
     image: mysql:8.0
     container_name: shop_db_replica_setup
-    
+    # (sed removes Windows line endings, in case Git converted the script to CRLF)
     entrypoint: ["bash", "-c", "sed 's/\\r$$//' /scripts/setup-replica.sh > /tmp/setup-replica.sh && exec bash /tmp/setup-replica.sh"]
     environment:
       MYSQL_ROOT_PASSWORD: root
@@ -146,7 +211,8 @@ services:
         condition: service_healthy
     restart: "no"
 
- 
+  # Requirement 3 (layer 2): Redis cache. allkeys-lru: when the memory limit is reached,
+  # the least recently used keys are removed (a cache must never fill up and fail).
   redis:
     image: redis:7-alpine
     container_name: shop_redis
@@ -159,7 +225,7 @@ services:
       timeout: 3s
       retries: 20
 
-# 4
+  # Requirement 4: message broker. Management UI: http://localhost:15672 (shop / secret)
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     container_name: shop_rabbitmq
@@ -254,6 +320,12 @@ services:
       - ./perf:/perf
 
 volumes:
+  # Requirement 5: each application copy has its own local disk
+  app1-storage:
+  app2-storage:
+  app3-storage:
+  # ONE shared volume for the product pictures (app, app2, app3 and nginx)
+  uploads:
   dbdata:
   dbreplicadata:
   inventorydata:

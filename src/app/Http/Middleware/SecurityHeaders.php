@@ -29,6 +29,9 @@ class SecurityHeaders
             $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }
 
+        // Requirement 5: which copy of the application answered (the container hostname: app1/app2/app3)
+        $response->headers->set('X-Served-By', gethostname() ?: 'unknown');
+
         header_remove('X-Powered-By');
 
         return $response;

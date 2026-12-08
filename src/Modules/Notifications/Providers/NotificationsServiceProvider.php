@@ -31,16 +31,15 @@ class NotificationsServiceProvider extends ModuleServiceProvider
         $this->loadModuleMigrations();
         $this->loadViewsFrom($this->modulePath().'/Resources/views', 'notifications');
 
-       
+
         Event::listen(OrderPlaced::class, SendOrderPlacedNotifications::class);
         Event::listen(OrderStatusChanged::class, SendOrderStatusNotification::class);
 
-        // 4
-     
+
         Event::listen(OrderPlaced::class, SendOrderConfirmationEmail::class);
         Event::listen(OrderStatusChanged::class, SendOrderStatusEmail::class);
 
-    
+
         Route::bind('notification', fn (string $value) => UserNotification::query()->useWritePdo()->findOrFail($value));
     }
 }

@@ -6,7 +6,7 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
-
+/** Order confirmation. Not queued itself: the listener that sends it already runs in the worker. */
 class OrderPlacedMail extends Mailable
 {
     public function __construct(public int $orderId, public string $customerName)
