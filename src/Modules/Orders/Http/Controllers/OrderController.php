@@ -139,36 +139,34 @@ class OrderController extends Controller
             'product_id' => (int) $item['product_id'],
             'quantity' => (int) $item['quantity'],
         ]);
-        // Name + price come from the Products module's public contract (no access to its table).
+
         $products = collect($this->catalog->findMany($items->pluck('product_id')->all()));
         $reservationId = (string) Str::uuid();
 
-        // 1) Reserve everything in a single gRPC call.
+
         try {
             $reservation = $this->inventory->reserve($reservationId, $items->all());
         } catch (InventoryUnavailableException $e) {
             if ($e->isTimeout()) {
-                // The reservation may still be processed after we gave up: cancel it to be safe.
-                // Done after the response is sent, so the user gets the 504 right at the deadline.
+
                 app()->terminating(fn () => $this->releaseQuietly($reservationId));
             }
-            throw $e; // rendered as 503 / 504 JSON
+            throw $e;
         }
 
-        // 2) Not enough stock: clear message, nothing is created.
         if (! $reservation->success) {
             return ApiError::response(409, 'INSUFFICIENT_STOCK',
                 $this->shortageMessage($reservation->shortages, $products, $reservation->message),
                 ['shortages' => $reservation->shortages]);
         }
 
-        // 3) Save the order.
+
         try {
             $order = DB::transaction(fn () => $this->saveOrder($request, $items, $products, $reservationId));
         } catch (Throwable $e) {
             report($e);
 
-            // 4) Compensation: the order was not saved, so return the reserved quantities.
+
             $released = $this->releaseQuietly($reservationId);
 
             return ApiError::response(500, 'ORDER_NOT_SAVED', $released
@@ -176,12 +174,9 @@ class OrderController extends Controller
                 : 'The order could not be saved. Returning the reserved stock failed and was logged for manual release.');
         }
 
-        // Tell whoever is interested (the Notifications module listens). Orders does not know who.
         event(new OrderPlaced($order->id, $order->user_id, (string) $request->user()->name));
 
-        // Read-your-writes: this user's next reads (the new order, its notification) go to the
-        // primary until the replica has them. Called AFTER the event, so the GTID also covers
-        // the notifications written by the listeners.
+
         ReadYourWrites::remember('user:'.$order->user_id);
 
         return (new OrderResource($order->load('items')))
