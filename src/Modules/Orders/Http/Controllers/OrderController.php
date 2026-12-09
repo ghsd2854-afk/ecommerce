@@ -29,13 +29,7 @@ use Modules\Products\Contracts\ProductSummary;
 use RuntimeException;
 use Throwable;
 
-/**
- * Orders talks to the other modules only through their public contracts:
- *  - Products  -> ProductCatalog (name + price of the ordered products)
- *  - Inventory -> InventoryGateway (reserve / release stock over gRPC)
- *  - Users     -> the 'admin' permission (Gate)
- *  - Notifications is never called: Orders publishes events (OrderPlaced, OrderStatusChanged).
- */
+
 class OrderController extends Controller
 {
     public function __construct(
@@ -77,16 +71,11 @@ class OrderController extends Controller
         ));
     }
 
-    /**
-     * The admin list counts ALL orders (SELECT COUNT(*) over hundreds of thousands of rows)
-     * on every page: the slowest part of that request. The total is only used for the page
-     * numbers, so it may be up to 30 s old: cached in Redis. (Customers have few orders:
-     * their count stays exact.)
-     */
+
     private function cachedAdminTotal(Builder $query, ?string $status): ?int
     {
         if (! Performance::on('cache')) {
-            return null; // paginate() counts itself
+            return null;
         }
 
         try {
@@ -113,11 +102,7 @@ class OrderController extends Controller
         return new OrderResource($order->load(['items' => fn ($q) => $primary ? $q->useWritePdo() : $q]));
     }
 
-    /**
-     * Admin sales report (daily orders + revenue of the last N days).
-     * Slow on hundreds of thousands of orders without the (created_at, status, total)
-     * index; cached in Redis for a short TTL (a report may be a minute old).
-     */
+
     public function stats(Request $request, SalesReport $report): JsonResponse
     {
         $validated = $request->validate(['days' => ['nullable', 'integer', 'min:1', 'max:365']]);
@@ -125,14 +110,7 @@ class OrderController extends Controller
         return response()->json(['data' => $report->lastDays((int) ($validated['days'] ?? 30))]);
     }
 
-    /**
-     * Create an order:
-     *  1) ONE gRPC call reserves the quantities of all items in the inventory service.
-     *  2) Rejected (not enough stock)  -> 409, the order is not created.
-     *  3) Accepted                     -> save the order in our database.
-     *  4) Saving fails after reserving -> give the reserved stock back (ReleaseStock).
-     *  Inventory down / too slow       -> 503 / 504 with a clear message (deadline on every call).
-     */
+
     public function store(StoreOrderRequest $request): JsonResponse
     {
         $items = collect($request->validated('items'))->map(fn (array $item) => [
@@ -186,11 +164,18 @@ class OrderController extends Controller
 
     public function updateStatus(UpdateOrderStatusRequest $request, Order $order): OrderResource
     {
-        $order->update(['status' => $request->validated('status')]);
+        $newStatus = $request->validated('status');
 
-        event(new OrderStatusChanged($order->id, $order->user_id, $order->status));
+        if ($order->status !== $newStatus) {
+            $order->update(['status' => $newStatus]);
 
-        // Both the admin and the order's owner (new status + its notification) see it immediately.
+            event(new OrderStatusChanged(
+                $order->id,
+                $order->user_id,
+                $order->status
+            ));
+        }
+
         ReadYourWrites::remember('user:'.$request->user()->id);
         ReadYourWrites::remember('user:'.$order->user_id);
 
@@ -217,7 +202,6 @@ class OrderController extends Controller
             /** @var ProductSummary $product */
             $product = $products[$item['product_id']];
 
-            // Snapshot of name and price at order time.
             $order->items()->create([
                 'product_id' => $product->id,
                 'product_name' => $product->name,
@@ -230,7 +214,7 @@ class OrderController extends Controller
 
         $order->update(['total' => round($total, 2)]);
 
-        // DEMO ONLY: proves the compensation path (step 4). Never active outside APP_ENV=local.
+
         if (config('inventory.simulate_order_save_failure') && app()->environment('local')) {
             throw new RuntimeException('Simulated database failure after the stock was reserved.');
         }

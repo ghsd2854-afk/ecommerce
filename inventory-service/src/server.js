@@ -5,6 +5,9 @@ const grpc = require('@grpc/grpc-js');
 const protoLoader = require('@grpc/proto-loader');
 const { waitForDatabase, migrateAndSeed, pool } = require('./db');
 const inventory = require('./inventory');
+//===6===
+const logger = require('./logger');
+const metrics = require('./metrics');
 
 // The same .proto file the Laravel app was generated from (mounted from /proto).
 const PROTO_PATH = process.env.PROTO_PATH
@@ -25,28 +28,41 @@ const { inventory: { v1 } } = grpc.loadPackageDefinition(packageDefinition);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Wraps a handler: optional delay, logging, and mapping errors to gRPC status codes. */
+/** The correlation id sent by the caller in the gRPC metadata (null if missing or malformed). */
+function readCorrelationId(call) {
+  const value = String(call.metadata.get('x-correlation-id')[0] || '');
+  return /^[A-Za-z0-9-]{8,64}$/.test(value) ? value : null;
+}
+
+/** Wraps a handler: optional delay, JSON logging with the correlation id, and mapping errors to gRPC status codes. */
 function handler(name, fn) {
   return async (call, callback) => {
     const started = Date.now();
+    const correlationId = readCorrelationId(call);
+    const reservationId = call.request.reservation_id || undefined;
+    const done = (code) => metrics.observe(name, code, (Date.now() - started) / 1000);
     try {
       if (SIMULATED_DELAY_MS > 0) {
         await sleep(SIMULATED_DELAY_MS);
       }
       if (call.cancelled) {
-        console.log(`[grpc] ${name} skipped: caller already gave up (deadline exceeded)`);
+        logger.warning('grpc_skipped', { rpc: name, reason: 'caller already gave up (deadline exceeded)' }, correlationId);
+        done('CANCELLED');
         return callback({ code: grpc.status.CANCELLED, details: 'Caller cancelled the request.' });
       }
 
       const response = await fn(call);
-      console.log(`[grpc] ${name} ${JSON.stringify(call.request)} -> ${JSON.stringify(response)} (${Date.now() - started}ms)`);
+      logger.info('grpc_call', { rpc: name, reservation_id: reservationId, duration_ms: Date.now() - started }, correlationId);
+      done('OK');
       callback(null, response);
     } catch (err) {
       if (err instanceof inventory.ValidationError) {
-        console.log(`[grpc] ${name} invalid argument: ${err.message}`);
+        logger.warning('grpc_invalid_argument', { rpc: name, error: err.message }, correlationId);
+        done('INVALID_ARGUMENT');
         return callback({ code: grpc.status.INVALID_ARGUMENT, details: err.message });
       }
-      console.error(`[grpc] ${name} failed:`, err);
+      logger.error('grpc_failed', { rpc: name, error: err.message, stack: err.stack }, correlationId);
+      done('INTERNAL');
       callback({ code: grpc.status.INTERNAL, details: 'Inventory service internal error.' });
     }
   };
@@ -73,6 +89,7 @@ async function main() {
   await waitForDatabase();
   await migrateAndSeed();
 
+  metrics.start(Number(process.env.METRICS_PORT || 9100));
   const server = new grpc.Server();
   server.addService(v1.InventoryService.service, service);
 

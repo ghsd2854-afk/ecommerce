@@ -11,7 +11,7 @@ use Modules\Orders\Models\Order;
  * Orders does not know who listens: the Notifications module (e-mail + in-app notifications)
  * and, through WebSocket (ShouldBroadcast), the admin dashboard.
  */
-final class OrderPlaced extends \Symfony\Component\HttpFoundation\Request implements ShouldBroadcast
+final class OrderPlaced implements ShouldBroadcast
 {
     public function __construct(
         public readonly int $orderId,

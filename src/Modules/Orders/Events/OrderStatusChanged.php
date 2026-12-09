@@ -9,7 +9,7 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
  * Published by the Orders module when an admin changes an order's status.
  * Also broadcast over WebSocket to the owner of the order (and only to him).
  */
-final class OrderStatusChanged extends \Symfony\Component\HttpFoundation\Request implements ShouldBroadcast
+final class OrderStatusChanged implements ShouldBroadcast
 {
     public function __construct(
         public readonly int $orderId,

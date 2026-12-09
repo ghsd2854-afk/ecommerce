@@ -1,7 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-
+use App\Http\Controllers\MetricsController;
 /*
 |--------------------------------------------------------------------------
 | Web pages (Blade)
@@ -13,6 +13,14 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::redirect('/', '/products');
+
+Route::get('/metrics', MetricsController::class)->withoutMiddleware('web');
+#تعديل
+////if (filter_var(env('ENABLE_TEST_ROUTES', false), FILTER_VALIDATE_BOOLEAN)) {
+    Route::get('/_boom', function () {
+        abort(500);
+    });
+//}
 
 // Authentication
 Route::view('/login', 'pages.login')->name('login');

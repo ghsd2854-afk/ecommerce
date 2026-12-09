@@ -36,8 +36,7 @@ SerializationVersion: 1.1.0.1
     app3  HAS the file
   RESULT: PROBLEM  - the file exists on ONE copy only (its own local disk); nginx and the other copies cannot see it.
   cleanup: DELETE product answered by copy app1 (status 204)
-  the product is deleted but the picture is STILL on: app3  (orphan file: the delete ran on a different copy)
-  (orphan removed by the script)
+  the product is deleted but the picture is STILL on: app3
 
 [4] Logs: where does a log line written by a copy end up?
   app   laravel.log last probe line: [2026-11-20 11:22:46] local.WARNING: req5-probe-log from app1

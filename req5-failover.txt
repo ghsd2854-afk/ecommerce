@@ -1,12 +1,12 @@
 ﻿**********************
 Windows PowerShell transcript start
-Start time: 20261120202120
+Start time: 20261126124200
 Username: ALAAGHFARY\DELL
 RunAs User: ALAAGHFARY\DELL
 Configuration Name: 
 Machine: ALAAGHFARY (Microsoft Windows NT 10.0.19045.0)
 Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -ExecutionPolicy Bypass -File .\req5-failover.ps1
-Process ID: 8936
+Process ID: 16740
 PSVersion: 5.1.19041.7663
 PSEdition: Desktop
 PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.19041.7663
@@ -16,30 +16,76 @@ WSManStackVersion: 3.0
 PSRemotingProtocolVersion: 2.3
 SerializationVersion: 1.1.0.1
 **********************
-Preflight OK: the copies answering are app1, app2, app3. The copy that will be stopped: app2 (shop_app2).
 
-[A] 500 requests, the three copies are up
-  A: 500 requests | errors: 0 | per copy: app1=167  app2=166  app3=167 | slowest: 0.64 s
-  RESULT: OK       - the load is shared evenly and every request succeeded.
+==========================================
+ REQUIREMENT 5 - FAILOVER TEST
+==========================================
+Target: http://localhost:8000
+Victim: shop_app2 (app2)
+Results file: C:\Users\DELL\Desktop\ecommerce-platform\req5-failover.txt
 
-[B] 1000 requests (about 10 s); after 3 s the copy app2 is STOPPED
-  shop_app2 stopped (took 0.7 s)
-  B: 1000 requests | errors: 0 | per copy: app1=479  app2=42  app3=479 | slowest: 0.66 s
-  app2 answered 42 request(s) in total, 0 of them in the last 40%
-  RESULT: OK       - the stopped copy was dropped and no request failed: nginx sent the work to the other copies.
+[PREFLIGHT] Checking all three replicas...
+Preflight OK: app1, app3, app2
 
-[C] shop_app2 is started again
-  waiting 15 s (php-fpm starts, nginx looks the name up again, the copy comes back into the rotation)...
-  C: 300 requests | errors: 0 | per copy: app1=100  app2=100  app3=100 | slowest: 7.79 s
-  RESULT: OK       - app2 is back and answers requests again.
+[A] Sending 500 requests with all replicas running...
 
-===== SUMMARY (failover) =====
-  [A] 500 requests shared by 3 copies, 0 errors   : OK
-  [B] one copy stopped under load, 0 errors     : OK
-  [C] stopped copy back in the rotation           : OK
+[A] RESULTS
+  Expected requests : 500
+  Received responses: 500
+  Successful (200)  : 500
+  Failed or missing : 0
+  Distribution      : app1=167  app2=166  app3=167
+  Slowest response  : 1.85 seconds
+  RESULT: OK - The load is shared evenly: app1=167, app2=166, app3=167.
+
+[B] Sending 1000 requests at 100 requests/second.
+    shop_app2 will be stopped after 3 seconds.
+  shop_app2 stopped successfully. Stop duration: 0.8 seconds.
+
+[B] RESULTS
+  Expected requests : 1000
+  Received responses: 1000
+  Successful (200)  : 1000
+  Failed or missing : 0
+  Distribution      : app1=493  app2=14  app3=493
+  Slowest response  : 2.61 seconds
+
+  app2 responses in entire phase: 14
+  app2 responses in final 40%: 0
+  Successful requests: 1000 / 1000
+  Failed or missing requests: 0
+  RESULT: OK - All requests succeeded and the stopped replica received no traffic in the final 40%.
+
+[C] Restarting shop_app2...
+  Waiting 15 seconds for PHP-FPM and Nginx DNS resolution...
+
+[C] RESULTS
+  Expected requests : 300
+  Received responses: 300
+  Successful (200)  : 300
+  Failed or missing : 0
+  Distribution      : app1=100  app2=100  app3=100
+  Slowest response  : 10.82 seconds
+
+  Successful requests: 300 / 300
+  Failed or missing requests: 0
+  Requests received by app2 after restart: 100
+  RESULT: OK - app2 restarted and received requests again.
+
+[CLEANUP] Checking shop_app2 state...
+  shop_app2 is running.
+
+==========================================
+ FINAL SUMMARY (failover)
+==========================================
+  [A] 500 requests balanced across 3 replicas: OK
+  [B] One replica stopped during load: OK
+  [C] Replica restarted and returned to rotation: OK
+
+FINAL RESULT: TEST PASSED
 
 Saved to: C:\Users\DELL\Desktop\ecommerce-platform\req5-failover.txt
 **********************
 Windows PowerShell transcript end
-End time: 20261120202221
+End time: 20261126124434
 **********************

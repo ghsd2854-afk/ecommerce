@@ -1,0 +1,46 @@
+groups:
+  - name: shop-alerts
+    rules:
+      - alert: ShopHighErrorRate
+        expr: |
+          (
+            sum(rate(shop_http_requests_total{status=~"5.."}[1m]))
+            /
+            clamp_min(sum(rate(shop_http_requests_total[1m])), 1)
+          ) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of requests fail with 5xx"
+          description: "Current error rate is above 5%."
+
+      - alert: QueueBacklog
+        expr: rabbitmq_detailed_queue_messages_ready{queue="shop.events"} > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Messages are piling up in shop.events"
+          description: "{{ $value }} messages are waiting. Workers may be stopped or too slow."
+
+      - alert: ServiceDown
+        expr: up{job=~"rabbitmq|shop-app|inventory"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.job }}."
+
+      - alert: WorkersNotConsuming
+        expr: |
+          sum(rabbitmq_detailed_queue_messages_ready{queue="shop.events"}) > 0
+          and
+          sum(rabbitmq_detailed_queue_messages_unacked{queue="shop.events"}) == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Messages are waiting but no worker is processing shop.events"
+          description: "Messages are ready in the queue and none is being processed. The workers are probably down."

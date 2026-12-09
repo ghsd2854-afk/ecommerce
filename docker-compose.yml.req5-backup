@@ -1,0 +1,302 @@
+﻿x-app: &app-base
+  build: .
+  command:
+    - sh
+    - -c
+    - >
+      mkdir -p storage/app/public storage/app/private storage/framework/cache/data
+      storage/framework/sessions storage/framework/views storage/logs public/uploads/products &&
+      (cp -an /seed-uploads/. public/uploads/ || true) &&
+      chmod -R a+rwX storage public/uploads &&
+      exec php-fpm
+  environment:
+    DB_WRITE_HOST: db
+    DB_READ_HOST: db-replica
+    REDIS_HOST: redis
+    CACHE_STORE: redis
+    LOG_CHANNEL: stderr
+    SERVICE_NAME: shop-app
+
+
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    db-replica-setup:
+      condition: service_completed_successfully
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  app:
+    <<: *app-base
+    container_name: shop_app1
+    hostname: app1
+    volumes:
+      - ./src:/var/www/html
+      - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - app1-storage:/var/www/html/storage
+      - uploads:/var/www/html/public/uploads
+      - ./src/public/uploads:/seed-uploads:ro
+
+  app2:
+    <<: *app-base
+    container_name: shop_app2
+    hostname: app2
+    volumes:
+      - ./src:/var/www/html
+      - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - app2-storage:/var/www/html/storage
+      - uploads:/var/www/html/public/uploads
+      - ./src/public/uploads:/seed-uploads:ro
+  app3:
+    <<: *app-base
+    container_name: shop_app3
+    hostname: app3
+    volumes:
+      - ./src:/var/www/html
+      - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - app3-storage:/var/www/html/storage
+      - uploads:/var/www/html/public/uploads
+      - ./src/public/uploads:/seed-uploads:ro
+  worker:
+    build: .
+    deploy:
+      replicas: 3
+    restart: unless-stopped
+    command: >
+      sh -c "php artisan shop:rabbitmq-setup &&
+      exec php artisan queue:work rabbitmq --queue=shop.events --tries=3 --sleep=1 --timeout=60 --max-time=3600"
+    environment:
+      DB_WRITE_HOST: db
+      DB_READ_HOST: db-replica
+      REDIS_HOST: redis
+      CACHE_STORE: redis
+      LOG_CHANNEL: stderr
+      SERVICE_NAME: shop-worker
+
+    volumes:
+      - ./src:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      db-replica-setup:
+        condition: service_completed_successfully
+
+  reverb:
+    build: .
+    container_name: shop_reverb
+    restart: unless-stopped
+    command: php artisan reverb:start --host=0.0.0.0 --port=6001
+    environment:
+      DB_WRITE_HOST: db
+      DB_READ_HOST: db-replica
+      REDIS_HOST: redis
+      CACHE_STORE: redis
+    ports:
+      - "6001:6001"
+    volumes:
+      - ./src:/var/www/html
+    depends_on:
+      redis:
+        condition: service_healthy
+  nginx:
+    image: nginx:alpine
+    container_name: shop_nginx
+    ports:
+      - "8000:80"
+    volumes:
+      - ./src:/var/www/html
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf
+      - uploads:/var/www/html/public/uploads
+    depends_on:
+      - app
+      - app2
+      - app3
+
+
+  db:
+    image: mysql:8.0
+    container_name: shop_db
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    environment:
+      MYSQL_DATABASE: shop
+      MYSQL_USER: shop
+      MYSQL_PASSWORD: secret
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+
+  db-replica:
+    image: mysql:8.0
+    container_name: shop_db_replica
+    command:
+      - --server-id=2
+      - --log-bin=mysql-bin
+      - --relay-log=replica-relay-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --read-only=ON
+    environment:
+      MYSQL_DATABASE: shop
+      MYSQL_USER: shop
+      MYSQL_PASSWORD: secret
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3308:3306"
+    volumes:
+      - dbreplicadata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  db-replica-setup:
+    image: mysql:8.0
+    container_name: shop_db_replica_setup
+
+    entrypoint: ["bash", "-c", "sed 's/\\r$$//' /scripts/setup-replica.sh > /tmp/setup-replica.sh && exec bash /tmp/setup-replica.sh"]
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      FORCE: ${REPLICA_FORCE:-0}
+    volumes:
+      - ./docker/mysql:/scripts:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      db-replica:
+        condition: service_healthy
+    restart: "no"
+
+  redis:
+    image: redis:7-alpine
+    container_name: shop_redis
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: shop_rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: shop
+      RABBITMQ_DEFAULT_PASS: secret
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  phpmyadmin:
+    image: phpmyadmin:5
+    container_name: shop_phpmyadmin
+    environment:
+
+      PMA_HOSTS: db,db-replica
+    ports:
+      - "8090:80"
+    depends_on:
+      - db
+
+
+  inventory:
+    build: ./inventory-service
+    container_name: shop_inventory
+    environment:
+      DB_HOST: inventory-db
+      DB_PORT: 5432
+      DB_DATABASE: inventory
+      DB_USERNAME: inventory
+      DB_PASSWORD: secret
+      GRPC_PORT: 50051
+
+      SIMULATED_DELAY_MS: ${INVENTORY_DELAY_MS:-0}
+    volumes:
+      - ./proto:/app/proto:ro
+    ports:
+      - "50051:50051"
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+
+
+  inventory-db:
+    image: postgres:16-alpine
+    container_name: shop_inventory_db
+    environment:
+      POSTGRES_DB: inventory
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5433:5432"
+    volumes:
+      - inventorydata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventory -d inventory"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+
+  demo:
+    build: ./inventory-service
+    profiles: ["tools"]
+    user: root
+    environment:
+      API_URL: http://nginx/api/v1
+      DEMO_CACHE: /cache/tokens.json
+    volumes:
+      - ./docker/demo-cache:/cache
+      - ./inventory-service/scripts:/app/scripts:ro
+      - ./perf:/perf
+
+
+  k6:
+    image: grafana/k6:latest
+    profiles: ["tools"]
+    user: root
+    environment:
+      BASE_URL: http://nginx/api/v1
+    volumes:
+      - ./perf:/perf
+
+volumes:
+  app1-storage:
+  app2-storage:
+  app3-storage:
+  uploads:
+  dbdata:
+  dbreplicadata:
+  inventorydata:
+  rabbitmqdata:
+

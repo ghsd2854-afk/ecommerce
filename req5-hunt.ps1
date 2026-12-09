@@ -1,18 +1,4 @@
-﻿# Requirement 5 - step 3: hunt for the hidden problems of running THREE copies of the app.
-#
-# What it does (nothing here sends an e-mail):
-#   [1] logout on one copy -> is the token rejected by ALL copies?        (JWT blacklist)
-#   [2] 8 wrong logins for a random e-mail -> does the limit stop at 5?   (rate limiter)
-#   [3] upload a product image -> can everybody see it? who holds the file?
-#   [4] write a log line on each copy -> where does it end up?
-# It creates ONE test product with a 1x1 picture and deletes it again at the end.
-#
-# Run from the project folder (the one with docker-compose.yml):
-#   powershell -ExecutionPolicy Bypass -File .\req5-hunt.ps1 -Label after
-# The whole output is saved to req5-hunt-<Label>.txt (evidence for the report). The first run,
-# before any fix, was saved as "before": use another label so it is not overwritten.
-param([string]$Label = 'after')
-
+﻿param([string]$Label = 'after')
 $ErrorActionPreference = 'Continue'
 $base = 'http://localhost:8000/api/v1'
 $web  = 'http://localhost:8000'

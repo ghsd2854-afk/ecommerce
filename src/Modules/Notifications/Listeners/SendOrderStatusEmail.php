@@ -25,7 +25,7 @@ class SendOrderStatusEmail extends QueuedMailListener
             return;
         }
 
-        // one e-mail per order and status: "shipped" twice for the same order is sent once
+
         $this->sendOnce(
             "order-status:{$event->orderId}:{$event->status}",
             fn () => Mail::to($email)->send(new OrderStatusMail($event->orderId, $event->status)),

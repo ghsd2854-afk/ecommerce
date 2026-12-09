@@ -1,0 +1,30 @@
+﻿# PHP dependencies
+/src/vendor/
+
+# Environment variables
+.env
+.env.*
+src/.env
+
+# IDE
+.idea/
+
+# Logs
+*.log
+src/storage/logs/*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local database
+src/database/database.sqlite
+
+# Node dependencies
+inventory-service/node_modules/
+
+.env
+.idea/
+vendor/
+node_modules/
+.phpunit.result.cache

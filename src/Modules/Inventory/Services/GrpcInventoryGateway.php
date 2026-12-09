@@ -11,6 +11,8 @@ use Modules\Inventory\Grpc\ReleaseStockRequest;
 use Modules\Inventory\Grpc\ReserveStockRequest;
 use Modules\Inventory\Grpc\StockItem;
 use Modules\Inventory\Grpc\StockShortage;
+use Illuminate\Support\Facades\Context;
+
 
 /**
  * Talks to the inventory service directly over gRPC.
@@ -77,8 +79,12 @@ class GrpcInventoryGateway implements InventoryGateway
      */
     private function call(string $method, Message $request): Message
     {
+        // Requirement 6: send the correlation id to the inventory service in the gRPC metadata
+        $correlationId = Context::get('correlation_id');
+        $metadata = $correlationId ? ['x-correlation-id' => [(string) $correlationId]] : [];
+
         [$response, $status] = $this->client
-            ->{$method}($request, [], ['timeout' => $this->timeoutMs * 1000])
+            ->{$method}($request, $metadata, ['timeout' => $this->timeoutMs * 1000])
             ->wait();
 
         if ($status->code !== self::GRPC_OK || $response === null) {

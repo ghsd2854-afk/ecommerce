@@ -4,15 +4,6 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 
-/**
- * Requirement 5: proves that the e-mail protection works with SEVERAL workers.
- * For every key it puts the SAME job in RabbitMQ several times (like a message delivered twice),
- * and the three workers take them at the same time. Each job goes through the real
- * IdempotentSender, but the "sending" is only a short pause: NO e-mail is sent.
- * Expected: for every key exactly one job says SENT, the others say SKIPPED.
- *
- *   php artisan shop:mail-probe 10
- */
 class MailIdempotencyProbe extends Command
 {
     protected $signature = 'shop:mail-probe {keys=10 : how many different "e-mails"} {copies=3 : how many times each one is delivered}';
@@ -30,7 +21,7 @@ class MailIdempotencyProbe extends Command
                 dispatch(static function () use ($batch, $k) {
                     $sent = app(\Modules\Notifications\Support\IdempotentSender::class)
                         ->run("probe:{$batch}:{$k}", function () {
-                            usleep(300000); // pretend the e-mail takes 0.3 s to send
+                            usleep(300000);
                         });
 
                     fwrite(STDOUT, sprintf(
