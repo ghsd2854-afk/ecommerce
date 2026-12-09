@@ -1,0 +1,43 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261121010817
+Username: ALAAGHFARY\DELL
+RunAs User: ALAAGHFARY\DELL
+Configuration Name: 
+Machine: ALAAGHFARY (Microsoft Windows NT 10.0.19045.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -ExecutionPolicy Bypass -File .\req5-mail.ps1
+Process ID: 11584
+PSVersion: 5.1.19041.7663
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.19041.7663
+BuildVersion: 10.0.19041.7663
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Sending 30 jobs (10 different e-mails, each delivered 3 times) to the workers. No e-mail is sent.
+Batch 230831. Waiting for the workers (up to 60 s)...
+
+[1] Every e-mail must be SENT exactly once, whatever worker receives it
+  e-mail  1: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail  2: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail  3: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail  4: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail  5: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail  6: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail  7: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail  8: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail  9: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  e-mail 10: SENT 1x (by e41c216be35c)   SKIPPED 2x   ok
+  jobs processed: 30 of 30 | workers that took part: 2 (53584eeaecb1, e41c216be35c)
+  RESULT: OK       - every e-mail was sent once; the duplicates were skipped.
+
+===== SUMMARY (mail) =====
+  [1] same e-mail delivered several times, sent once : OK
+
+Saved to: C:\Users\DELL\Desktop\ecommerce-platform\req5-mail.txt
+**********************
+Windows PowerShell transcript end
+End time: 20261121010841
+**********************

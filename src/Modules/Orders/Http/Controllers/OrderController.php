@@ -29,13 +29,7 @@ use Modules\Products\Contracts\ProductSummary;
 use RuntimeException;
 use Throwable;
 
-/**
- * Orders talks to the other modules only through their public contracts:
- *  - Products  -> ProductCatalog (name + price of the ordered products)
- *  - Inventory -> InventoryGateway (reserve / release stock over gRPC)
- *  - Users     -> the 'admin' permission (Gate)
- *  - Notifications is never called: Orders publishes events (OrderPlaced, OrderStatusChanged).
- */
+
 class OrderController extends Controller
 {
     public function __construct(
@@ -77,16 +71,11 @@ class OrderController extends Controller
         ));
     }
 
-    /**
-     * The admin list counts ALL orders (SELECT COUNT(*) over hundreds of thousands of rows)
-     * on every page: the slowest part of that request. The total is only used for the page
-     * numbers, so it may be up to 30 s old: cached in Redis. (Customers have few orders:
-     * their count stays exact.)
-     */
+
     private function cachedAdminTotal(Builder $query, ?string $status): ?int
     {
         if (! Performance::on('cache')) {
-            return null; // paginate() counts itself
+            return null;
         }
 
         try {
@@ -113,11 +102,7 @@ class OrderController extends Controller
         return new OrderResource($order->load(['items' => fn ($q) => $primary ? $q->useWritePdo() : $q]));
     }
 
-    /**
-     * Admin sales report (daily orders + revenue of the last N days).
-     * Slow on hundreds of thousands of orders without the (created_at, status, total)
-     * index; cached in Redis for a short TTL (a report may be a minute old).
-     */
+
     public function stats(Request $request, SalesReport $report): JsonResponse
     {
         $validated = $request->validate(['days' => ['nullable', 'integer', 'min:1', 'max:365']]);
@@ -125,50 +110,41 @@ class OrderController extends Controller
         return response()->json(['data' => $report->lastDays((int) ($validated['days'] ?? 30))]);
     }
 
-    /**
-     * Create an order:
-     *  1) ONE gRPC call reserves the quantities of all items in the inventory service.
-     *  2) Rejected (not enough stock)  -> 409, the order is not created.
-     *  3) Accepted                     -> save the order in our database.
-     *  4) Saving fails after reserving -> give the reserved stock back (ReleaseStock).
-     *  Inventory down / too slow       -> 503 / 504 with a clear message (deadline on every call).
-     */
+
     public function store(StoreOrderRequest $request): JsonResponse
     {
         $items = collect($request->validated('items'))->map(fn (array $item) => [
             'product_id' => (int) $item['product_id'],
             'quantity' => (int) $item['quantity'],
         ]);
-        // Name + price come from the Products module's public contract (no access to its table).
+
         $products = collect($this->catalog->findMany($items->pluck('product_id')->all()));
         $reservationId = (string) Str::uuid();
 
-        // 1) Reserve everything in a single gRPC call.
+
         try {
             $reservation = $this->inventory->reserve($reservationId, $items->all());
         } catch (InventoryUnavailableException $e) {
             if ($e->isTimeout()) {
-                // The reservation may still be processed after we gave up: cancel it to be safe.
-                // Done after the response is sent, so the user gets the 504 right at the deadline.
+
                 app()->terminating(fn () => $this->releaseQuietly($reservationId));
             }
-            throw $e; // rendered as 503 / 504 JSON
+            throw $e;
         }
 
-        // 2) Not enough stock: clear message, nothing is created.
         if (! $reservation->success) {
             return ApiError::response(409, 'INSUFFICIENT_STOCK',
                 $this->shortageMessage($reservation->shortages, $products, $reservation->message),
                 ['shortages' => $reservation->shortages]);
         }
 
-        // 3) Save the order.
+
         try {
             $order = DB::transaction(fn () => $this->saveOrder($request, $items, $products, $reservationId));
         } catch (Throwable $e) {
             report($e);
 
-            // 4) Compensation: the order was not saved, so return the reserved quantities.
+
             $released = $this->releaseQuietly($reservationId);
 
             return ApiError::response(500, 'ORDER_NOT_SAVED', $released
@@ -176,12 +152,9 @@ class OrderController extends Controller
                 : 'The order could not be saved. Returning the reserved stock failed and was logged for manual release.');
         }
 
-        // Tell whoever is interested (the Notifications module listens). Orders does not know who.
         event(new OrderPlaced($order->id, $order->user_id, (string) $request->user()->name));
 
-        // Read-your-writes: this user's next reads (the new order, its notification) go to the
-        // primary until the replica has them. Called AFTER the event, so the GTID also covers
-        // the notifications written by the listeners.
+
         ReadYourWrites::remember('user:'.$order->user_id);
 
         return (new OrderResource($order->load('items')))
@@ -191,11 +164,18 @@ class OrderController extends Controller
 
     public function updateStatus(UpdateOrderStatusRequest $request, Order $order): OrderResource
     {
-        $order->update(['status' => $request->validated('status')]);
+        $newStatus = $request->validated('status');
 
-        event(new OrderStatusChanged($order->id, $order->user_id, $order->status));
+        if ($order->status !== $newStatus) {
+            $order->update(['status' => $newStatus]);
 
-        // Both the admin and the order's owner (new status + its notification) see it immediately.
+            event(new OrderStatusChanged(
+                $order->id,
+                $order->user_id,
+                $order->status
+            ));
+        }
+
         ReadYourWrites::remember('user:'.$request->user()->id);
         ReadYourWrites::remember('user:'.$order->user_id);
 
@@ -222,7 +202,6 @@ class OrderController extends Controller
             /** @var ProductSummary $product */
             $product = $products[$item['product_id']];
 
-            // Snapshot of name and price at order time.
             $order->items()->create([
                 'product_id' => $product->id,
                 'product_name' => $product->name,
@@ -235,7 +214,7 @@ class OrderController extends Controller
 
         $order->update(['total' => round($total, 2)]);
 
-        // DEMO ONLY: proves the compensation path (step 4). Never active outside APP_ENV=local.
+
         if (config('inventory.simulate_order_save_failure') && app()->environment('local')) {
             throw new RuntimeException('Simulated database failure after the stock was reserved.');
         }

@@ -1,4 +1,4 @@
-﻿x-app: &app-base
+x-app: &app-base
   build: .
   command:
     - sh
@@ -16,7 +16,8 @@
     CACHE_STORE: redis
     LOG_CHANNEL: stderr
     SERVICE_NAME: shop-app
-
+###تعديل
+    ENABLE_TEST_ROUTES: ${ENABLE_TEST_ROUTES:-false}
 
   depends_on:
     db:
@@ -36,6 +37,7 @@ services:
     volumes:
       - ./src:/var/www/html
       - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - ./docker/php/fpm-logging.conf:/usr/local/etc/php-fpm.d/zz-logging.conf:ro
       - app1-storage:/var/www/html/storage
       - uploads:/var/www/html/public/uploads
       - ./src/public/uploads:/seed-uploads:ro
@@ -47,6 +49,7 @@ services:
     volumes:
       - ./src:/var/www/html
       - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - ./docker/php/fpm-logging.conf:/usr/local/etc/php-fpm.d/zz-logging.conf:ro
       - app2-storage:/var/www/html/storage
       - uploads:/var/www/html/public/uploads
       - ./src/public/uploads:/seed-uploads:ro
@@ -57,6 +60,7 @@ services:
     volumes:
       - ./src:/var/www/html
       - ./docker/php/opcache.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - ./docker/php/fpm-logging.conf:/usr/local/etc/php-fpm.d/zz-logging.conf:ro
       - app3-storage:/var/www/html/storage
       - uploads:/var/www/html/public/uploads
       - ./src/public/uploads:/seed-uploads:ro
@@ -98,6 +102,9 @@ services:
       DB_READ_HOST: db-replica
       REDIS_HOST: redis
       CACHE_STORE: redis
+      ##تعديل 
+      LOG_CHANNEL: stderr
+      SERVICE_NAME: shop-reverb
     ports:
       - "6001:6001"
     volumes:
@@ -217,6 +224,36 @@ services:
       timeout: 5s
       retries: 30
 
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: shop_prometheus
+    volumes:
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: shop_grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+
   phpmyadmin:
     image: phpmyadmin:5
     container_name: shop_phpmyadmin
@@ -239,6 +276,8 @@ services:
       DB_USERNAME: inventory
       DB_PASSWORD: secret
       GRPC_PORT: 50051
+      #تعديل 
+      METRICS_PORT: 9100
 
       SIMULATED_DELAY_MS: ${INVENTORY_DELAY_MS:-0}
     volumes:
@@ -299,4 +338,5 @@ volumes:
   dbreplicadata:
   inventorydata:
   rabbitmqdata:
-
+  prometheusdata:
+  grafanadata:

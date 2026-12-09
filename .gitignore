@@ -22,3 +22,9 @@ src/database/database.sqlite
 
 # Node dependencies
 inventory-service/node_modules/
+
+.env
+.idea/
+vendor/
+node_modules/
+.phpunit.result.cache

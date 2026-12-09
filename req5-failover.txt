@@ -1,0 +1,91 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261126124200
+Username: ALAAGHFARY\DELL
+RunAs User: ALAAGHFARY\DELL
+Configuration Name: 
+Machine: ALAAGHFARY (Microsoft Windows NT 10.0.19045.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -ExecutionPolicy Bypass -File .\req5-failover.ps1
+Process ID: 16740
+PSVersion: 5.1.19041.7663
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.19041.7663
+BuildVersion: 10.0.19041.7663
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+==========================================
+ REQUIREMENT 5 - FAILOVER TEST
+==========================================
+Target: http://localhost:8000
+Victim: shop_app2 (app2)
+Results file: C:\Users\DELL\Desktop\ecommerce-platform\req5-failover.txt
+
+[PREFLIGHT] Checking all three replicas...
+Preflight OK: app1, app3, app2
+
+[A] Sending 500 requests with all replicas running...
+
+[A] RESULTS
+  Expected requests : 500
+  Received responses: 500
+  Successful (200)  : 500
+  Failed or missing : 0
+  Distribution      : app1=167  app2=166  app3=167
+  Slowest response  : 1.85 seconds
+  RESULT: OK - The load is shared evenly: app1=167, app2=166, app3=167.
+
+[B] Sending 1000 requests at 100 requests/second.
+    shop_app2 will be stopped after 3 seconds.
+  shop_app2 stopped successfully. Stop duration: 0.8 seconds.
+
+[B] RESULTS
+  Expected requests : 1000
+  Received responses: 1000
+  Successful (200)  : 1000
+  Failed or missing : 0
+  Distribution      : app1=493  app2=14  app3=493
+  Slowest response  : 2.61 seconds
+
+  app2 responses in entire phase: 14
+  app2 responses in final 40%: 0
+  Successful requests: 1000 / 1000
+  Failed or missing requests: 0
+  RESULT: OK - All requests succeeded and the stopped replica received no traffic in the final 40%.
+
+[C] Restarting shop_app2...
+  Waiting 15 seconds for PHP-FPM and Nginx DNS resolution...
+
+[C] RESULTS
+  Expected requests : 300
+  Received responses: 300
+  Successful (200)  : 300
+  Failed or missing : 0
+  Distribution      : app1=100  app2=100  app3=100
+  Slowest response  : 10.82 seconds
+
+  Successful requests: 300 / 300
+  Failed or missing requests: 0
+  Requests received by app2 after restart: 100
+  RESULT: OK - app2 restarted and received requests again.
+
+[CLEANUP] Checking shop_app2 state...
+  shop_app2 is running.
+
+==========================================
+ FINAL SUMMARY (failover)
+==========================================
+  [A] 500 requests balanced across 3 replicas: OK
+  [B] One replica stopped during load: OK
+  [C] Replica restarted and returned to rotation: OK
+
+FINAL RESULT: TEST PASSED
+
+Saved to: C:\Users\DELL\Desktop\ecommerce-platform\req5-failover.txt
+**********************
+Windows PowerShell transcript end
+End time: 20261126124434
+**********************

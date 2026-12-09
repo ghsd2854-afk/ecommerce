@@ -17,6 +17,7 @@
         "laravel/reverb": "^1.13",
         "laravel/tinker": "^3.0",
         "php-open-source-saver/jwt-auth": "^2.9",
+        "promphp/prometheus_client_php": "^2.15",
         "vladimir-yuldashev/laravel-queue-rabbitmq": "^15.0"
     },
     "require-dev": {

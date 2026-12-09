@@ -9,6 +9,9 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
+use App\Http\Middleware\CollectMetrics;
+use App\Http\Middleware\AssignCorrelationId;
+use App\Http\Middleware\LogRequests;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -23,8 +26,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => EnsureRole::class,
             'etag' => ETag::class,
         ]);
-
+        $middleware->prepend(AssignCorrelationId::class);
         $middleware->append(SecurityHeaders::class);
+        $middleware->append(CollectMetrics::class);
+        $middleware->append(LogRequests::class);
+
         $middleware->throttleApi();
     })
     ->withExceptions(function (Exceptions $exceptions): void {

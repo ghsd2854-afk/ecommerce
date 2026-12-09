@@ -22,13 +22,17 @@ class SendOrderConfirmationEmail extends QueuedMailListener
         $email = $this->users->emailOf($event->userId);
 
         if ($email === null) {
-            return; 
+            return;
         }
 
-        Mail::to($email)->send(new OrderPlacedMail($event->orderId, $event->customerName));
+
+        $this->sendOnce(
+            "order-placed:{$event->orderId}",
+            fn () => Mail::to($email)->send(new OrderPlacedMail($event->orderId, $event->customerName)),
+        );
     }
 
-  
+
     public function failed(OrderPlaced $event, Throwable $e): void
     {
         Log::critical("Order #{$event->orderId}: the confirmation e-mail could not be sent: {$e->getMessage()}");

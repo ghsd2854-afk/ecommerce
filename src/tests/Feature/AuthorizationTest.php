@@ -143,4 +143,23 @@ class AuthorizationTest extends FeatureTestCase
             ->assertOk()
             ->assertJsonStructure(['access_token']);
     }
+    public function test_repeating_same_order_status_does_not_create_duplicate_notifications(): void
+    {
+        $order = $this->orderOf($this->customer);
+
+        // First request: pending -> shipped
+        $this->api('PATCH', "/orders/{$order->id}/status", ['status' => 'shipped'], $this->admin)
+            ->assertOk()
+            ->assertJsonPath('data.status', 'shipped');
+
+        $this->assertDatabaseCount('user_notifications', 1);
+
+        // Second request: shipped -> shipped (no actual status change)
+        $this->api('PATCH', "/orders/{$order->id}/status", ['status' => 'shipped'], $this->admin)
+            ->assertOk()
+            ->assertJsonPath('data.status', 'shipped');
+
+        // No second notification should be created.
+        $this->assertDatabaseCount('user_notifications', 1);
+    }
 }
