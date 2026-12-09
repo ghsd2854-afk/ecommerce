@@ -8,10 +8,10 @@ use Monolog\LogRecord;
 
 class JsonLogFormatter extends JsonFormatter
 {
-    /** Field names whose value is never written to the log. */
+
     private const SENSITIVE_KEY = '/(pass(word|wd)?|secret|token|authorization|api[_-]?key|cookie|credential|jwt)/i';
 
-    /** Secrets that can hide inside free text (error messages, URLs, headers). */
+
     private const SECRET_PATTERNS = [
         '/Bearer\s+[A-Za-z0-9._~+\/=-]+/i' => 'Bearer [REDACTED]',
         '/eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/' => '[REDACTED_JWT]',
@@ -21,7 +21,6 @@ class JsonLogFormatter extends JsonFormatter
 
     public function __construct()
     {
-        // 4th argument: include the stack trace of exceptions (needed to trace a fault)
         parent::__construct(self::BATCH_MODE_JSON, true, false, true);
     }
 
