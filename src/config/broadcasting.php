@@ -2,14 +2,12 @@
 
 return [
 
-    /*
-    | Default broadcaster. "reverb" = our own self-hosted WebSocket server (see docker-compose).
-    */
+    
     'default' => env('BROADCAST_CONNECTION', 'null'),
 
     'connections' => [
 
-
+      
         'reverb' => [
             'driver' => 'reverb',
             'key' => env('REVERB_APP_KEY'),

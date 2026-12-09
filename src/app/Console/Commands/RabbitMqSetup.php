@@ -29,7 +29,7 @@ class RabbitMqSetup extends Command
         $channel = $connection->channel();
 
         try {
-
+           
             $channel->exchange_declare($dlx, 'direct', false, true, false);
             $channel->queue_declare($dlq, false, true, false, false);
             $channel->queue_bind($dlq, $dlx, $dlq);
@@ -46,7 +46,7 @@ class RabbitMqSetup extends Command
             try {
                 $connection->close();
             } catch (Throwable) {
-                // already closed by the broker after an error
+               
             }
         }
 

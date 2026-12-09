@@ -90,8 +90,8 @@ if (requireLogin()) {
     }
     loadOrders();
 
-    // Requirement 4: a new order appears the moment a customer places it, without refreshing.
-    // "admin.orders" is a PRIVATE channel: the server only lets administrators join it.
+    //4
+  
     if (Auth.isAdmin) {
         Realtime.listen('admin.orders', 'order.placed', (data) => {
             newOrderId = data.order_id;

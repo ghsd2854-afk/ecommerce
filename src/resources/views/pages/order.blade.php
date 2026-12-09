@@ -50,8 +50,7 @@ async function loadOrder() {
 
 if (requireLogin()) {
     loadOrder().then(() => {
-        // Requirement 4: the status changes on this page the moment the admin changes it.
-        // "orders.{id}" is a PRIVATE channel: the server only lets the OWNER of the order join it.
+    
         Realtime.listen(`orders.${orderId}`, 'order.status', (data) => {
             const badge = $('#order-status');
             if (badge) badge.innerHTML = statusBadge(data.status);
